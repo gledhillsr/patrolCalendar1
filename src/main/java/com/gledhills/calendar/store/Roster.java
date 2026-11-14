@@ -802,8 +802,9 @@ public class Roster {
     StringBuilder qryString = new StringBuilder();
     for (i = 0; i < DB_SIZE; ++i) {
       String originalValue = memberData[order[i]];
-      //this mapping must also be done on deserialization 'O'Keefe' -> 'O''Keefe'
-      String valueStr = originalValue == null ? "" : originalValue.replaceAll("'", "''");
+      //NOT escaped here: sqlLiteral does the escaping AND the quoting, so the two builders
+      //cannot disagree about either again
+      String valueStr = originalValue == null ? "" : originalValue;
       if (isUnsupportedCreditsField(order[i])) {
         valueStr = "0";
       }
@@ -820,7 +821,7 @@ public class Roster {
           e.printStackTrace();
         }
       }
-      qryString.append("'").append(valueStr).append("'");
+      qryString.append(sqlLiteral(valueStr));
       if (i < DB_SIZE - 1) {
         qryString.append(", ");
       }
@@ -829,14 +830,42 @@ public class Roster {
   }
 
   @SuppressWarnings("DuplicatedCode")
+  /**
+   * One member-supplied value, escaped and quoted for the SQL these two builders assemble.
+   *
+   * <p>Both of them used to escape only the apostrophe - and {@code buildBodyForUpdateQuery} then
+   * wrapped the result in <b>double</b> quotes, so a double quote in any profile field terminated
+   * the string early. Address, Spouse and comments are free text on a page every signed-in member
+   * can reach, which made that a live injection point against {@code roster}.
+   *
+   * <p>Backslash matters too, and neither quote style saves you from it: MySQL reads it as an
+   * escape character unless NO_BACKSLASH_ESCAPES is set, so a value <em>ending</em> in a backslash
+   * escapes the closing quote whichever one you chose.
+   *
+   * <p>Single quotes, because that is the SQL standard for a string literal and because the
+   * insert builder already used them - the two drifted apart in exactly the way the "reflect any
+   * change in the other" comments were there to prevent. The real answer is a PreparedStatement
+   * for all of this; the codebase has 33 of them already. Until then, everything member-supplied
+   * goes through here and nowhere else.
+   */
+  private static String sqlLiteral(String value) {
+    if (value == null) {
+      return "''";
+    }
+    //backslash first: doing it second would double the ones this very method had just added
+    String escaped = value.replace("\\", "\\\\").replace("'", "''");
+    return "'" + escaped + "'";
+  }
+
   private String buildBodyForUpdateQuery(SessionData sessionData) {
     //NOTE: any changes to this code, should also be reflected in buildValuesForInsertQuery
     int i;
     StringBuilder qryString = new StringBuilder();
     for (i = 1; i < DB_SIZE; ++i) { //don't start with the key value (ID_NUM)
       String originalValue = memberData[order[i]];
-      //this mapping must also be done on deserialization 'O'Keefe' -> 'O''Keefe'
-      String valueStr = originalValue == null ? "" : originalValue.replaceAll("'", "''");
+      //NOT escaped here: sqlLiteral does the escaping AND the quoting, so the two builders
+      //cannot disagree about either again
+      String valueStr = originalValue == null ? "" : originalValue;
       //CARRY_OVER_CREDITS & CREDITS_USED
       if (isUnsupportedCreditsField(order[i])) {
         valueStr = "0";
@@ -862,7 +891,7 @@ public class Roster {
           e.printStackTrace();
         }
       }
-      qryString.append(dbData[order[i]][DB_NAME]).append(" = \"").append(valueStr).append("\" ");
+      qryString.append(dbData[order[i]][DB_NAME]).append(" = ").append(sqlLiteral(valueStr)).append(" ");
       if (i < DB_SIZE - 1) {
         qryString.append(", ");
       }
