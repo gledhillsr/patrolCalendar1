@@ -306,7 +306,12 @@ public class MemberLoginController {
                                     Model model) throws IOException {
     // 1. Read parameters
     String resort = request.getParameter("resort");
-    String id = request.getParameter("ID");
+    //Trimmed on the way in. MySQL's "=" ignores a trailing space on a VARCHAR, so an id typed
+    //with one signs in perfectly well - and then every later lookup fails, because
+    //getMemberByID validates in Java where the space is real. A LeeCanyon patroller signed in as
+    //"222945 " and could not take a shift for the rest of the evening: logged in, name on screen,
+    //button silently doing nothing.
+    String id = StaticUtils.trimmed(request.getParameter("ID"));
     String password = request.getParameter("Password");
     String gotoPage = request.getParameter("NSPgoto");
 

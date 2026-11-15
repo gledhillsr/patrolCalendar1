@@ -80,6 +80,18 @@ public final class StaticUtils {
     "censys", "shodan", "zgrab", "masscan", "nikto", "sqlmap", "nuclei" //security scanners
   };
 
+  /**
+   * A member id or similar, with surrounding whitespace taken off, null-safe.
+   *
+   * <p>Worth having in one place because the whole class of bug is that one layer forgives
+   * whitespace and the next does not: MySQL's {@code =} ignores a trailing space on a VARCHAR, so
+   * a mistyped id authenticates, lands in the session, and then fails every Java-side check after
+   * it.
+   */
+  public static String trimmed(String value) {
+    return value == null ? null : value.trim();
+  }
+
   public static boolean isRequestFromBot(String userAgent) {
     if (StaticUtils.isEmpty(userAgent)) {
       return true;  //every real browser sends a User-Agent; missing one means a script

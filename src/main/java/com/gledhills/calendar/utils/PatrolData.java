@@ -480,6 +480,10 @@ public class PatrolData {
 
   public Roster getMemberByID(String szMemberID) {
     Roster member;
+    //the last line of defence: whatever route the id arrived by, a stray space must not make a
+    //real member look bogus. The pattern check below is in Java, where a space is not forgiven
+    //the way MySQL's "=" forgives it.
+    szMemberID = StaticUtils.trimmed(szMemberID);
     String str = "SELECT * FROM roster WHERE IDNumber =" + szMemberID;
     LOG.logSqlStatement(str);
     if (szMemberID == null || !szMemberID.matches("[0-9a-z]{5,7}")) {

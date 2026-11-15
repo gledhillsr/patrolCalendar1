@@ -165,9 +165,12 @@ public class SessionData {
   }
 
   public void setLoggedInUserId(String loggedInUserId) {
-    debugOut("SessionData.setLoggedInUserId=" + loggedInUserId);
+    //trimmed here as well as at the login form, so nothing that reaches the session by another
+    //route - the remember-me cookie, an ID on a query string - can store a padded id either
+    String trimmed = StaticUtils.trimmed(loggedInUserId);
+    debugOut("SessionData.setLoggedInUserId=" + trimmed);
     if (session != null) {
-      session.setAttribute(LOGGED_IN_USER_ID_TAG, loggedInUserId);
+      session.setAttribute(LOGGED_IN_USER_ID_TAG, trimmed);
     }
   }
 
@@ -190,7 +193,9 @@ public class SessionData {
       debugOut("SessionData.getLoggedInUserId failed, session = null");
       return null;
     }
-    String userId = (String) session.getAttribute(LOGGED_IN_USER_ID_TAG);
+    //read side trimmed too: a session created before this fix still holds the padded id, and
+    //those members would otherwise stay broken until they happened to sign out and back in
+    String userId = StaticUtils.trimmed((String) session.getAttribute(LOGGED_IN_USER_ID_TAG));
     debugOut("SessionData.getLoggedInUserId=" + userId);
     return userId;
   }
