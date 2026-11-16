@@ -1044,6 +1044,18 @@ public class PatrolData {
     REJECTED,
     HASHED_PASSWORD,
     PLAINTEXT_PASSWORD,
+    /**
+     * The cleartext column matched while a salted hash also existed - meaning the hash did NOT
+     * match the password that just worked. The two have drifted apart, and this member has an
+     * extra live credential nobody intended.
+     *
+     * <p>The usual cause is a password reset: {@code Roster.updatePassword} writes the cleartext
+     * column and leaves {@code newPassword} holding the hash of the PREVIOUS password, so both the
+     * old and the new password open the account from then on. Accepted rather than refused,
+     * because refusing would lock out whoever is in this state through no fault of their own -
+     * but logged, so the size of the problem is knowable.
+     */
+    PLAINTEXT_PASSWORD_DESPITE_HASH,
     LAST_NAME_NO_PASSWORD_SET
   }
 
@@ -1072,7 +1084,12 @@ public class PatrolData {
       return LoginOutcome.HASHED_PASSWORD;
     }
     if (hasPlaintextPassword && storedPlaintextPassword.equalsIgnoreCase(incomingPassword)) {
-      return LoginOutcome.PLAINTEXT_PASSWORD;
+      //Reached only when the hash check above did not match - there is no else, so a stored hash
+      //that disagrees falls through to here rather than rejecting. Worth telling apart: with no
+      //hash this is an ordinary legacy account, but WITH one the two credentials have drifted and
+      //the account has a second password that still works.
+      return hasHashedPassword ? LoginOutcome.PLAINTEXT_PASSWORD_DESPITE_HASH
+                               : LoginOutcome.PLAINTEXT_PASSWORD;
     }
     if (!hasPlaintextPassword && !hasHashedPassword &&
       lastName != null && !lastName.trim().isEmpty() && lastName.equalsIgnoreCase(incomingPassword)) {
@@ -1138,6 +1155,15 @@ public class PatrolData {
         LoginOutcome outcome =
           judgeCredentials(originalPassword, hashedPassword, hashOfIncomingPassword, lastName, incomingPass);
         validLogin = outcome != LoginOutcome.REJECTED;
+
+        if (outcome == LoginOutcome.PLAINTEXT_PASSWORD_DESPITE_HASH) {
+          //never the password itself, hashed or otherwise - a failed attempt is very often a real
+          //password mistyped by one character, and this one is not even failed
+          LOG.error("stale credential used: cleartext accepted while a DIFFERENT salted password "
+                      + "is stored. resort=" + resort + ", id=" + ID + " (" + firstName + " "
+                      + lastName + "). Both their old and new password open this account - most "
+                      + "likely a password reset, which writes cleartext and leaves the old hash.");
+        }
 
         if (outcome == LoginOutcome.LAST_NAME_NO_PASSWORD_SET) {
           LOG.warn("login with last name, account has no password set. resort=" + resort + ", id=" + ID + "  (" +

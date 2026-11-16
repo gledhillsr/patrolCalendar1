@@ -6,6 +6,7 @@ import com.gledhills.calendar.store.MenuButton;
 import com.gledhills.calendar.store.CalendarFeedToken;
 import com.gledhills.calendar.store.PasswordResetToken;
 import com.gledhills.calendar.store.Roster;
+import com.gledhills.calendar.utils.SaltUtils;
 import com.gledhills.calendar.store.ShiftDefinitions;
 import com.gledhills.calendar.store.ShiftTemplatePatrollers;
 import com.gledhills.calendar.utils.Logger;
@@ -25,6 +26,7 @@ import com.gledhills.calendar.store.DirectorSettings;
 import com.gledhills.calendar.utils.ResortTimeZones;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Connection;
@@ -148,6 +150,10 @@ public class SiteWideConfigurationController {
             else if ("shiftLabels".equals(action)) {
                 results = shiftLabels(sessionData, LOG);
                 heading = "Shift Label column added and old Start values sorted";
+            }
+            else if ("hashPasswords".equals(action)) {
+                results = hashCleartextPasswords(sessionData, LOG);
+                heading = "Salted password created where only cleartext existed";
             }
             else if ("widenPassword".equals(action)) {
                 results = widenPasswordColumn(sessionData, LOG);
@@ -316,6 +322,102 @@ public class SiteWideConfigurationController {
      * skipped forever. A resort that already holds a zone is <b>left alone</b>: a director may
      * have corrected it, and their answer is the authority.
      */
+    /**
+     * Give every member who has only a cleartext password a salted one as well.
+     *
+     * <p><b>Phase 1 of removing cleartext passwords, and it removes none.</b> It only ever fills
+     * in {@code newPassword} where it was empty - nothing is deleted, nothing a member types
+     * changes, and the cleartext column is left exactly as it was. That is deliberate: until
+     * every row has been seen to authenticate against its new hash, the cleartext is the only way
+     * back. Blanking it is a separate job to run afterwards.
+     *
+     * <p>This is possible at all because the password is stored in the clear and the salt is
+     * site-wide rather than per-member, so the hash can be computed here without the member being
+     * present. Accounts that already have a hash are not touched, including ones whose two
+     * credentials have drifted apart - see {@code LoginOutcome.PLAINTEXT_PASSWORD_DESPITE_HASH},
+     * which logs those as they sign in. Deciding what a drifted account's real password is cannot
+     * be done from the data, so it is not attempted here.
+     *
+     * <p>Idempotent by looking at the columns: a second press finds nothing to do. No password,
+     * hashed or otherwise, is ever written to the log.
+     */
+    private List<ResortResult> hashCleartextPasswords(SessionData sessionData, Logger LOG) {
+        List<ResortResult> results = new ArrayList<>();
+
+        for (String resort : new TreeSet<>(PatrolData.resortMap.keySet())) {
+            PatrolData patrolData = null;
+            try {
+                patrolData = new PatrolData(resort, sessionData, LOG);
+                if (patrolData.getConnection() == null) {
+                    results.add(new ResortResult(resort, false, "no database"));
+                    continue;
+                }
+                results.add(hashCleartextPasswords(resort, patrolData.getConnection(), sessionData));
+            }
+            catch (Exception e) {
+                LOG.logException("password hashing job failed for " + resort, e);
+                results.add(new ResortResult(resort, false,
+                                             e.getClass().getSimpleName() + ": " + e.getMessage()));
+            }
+            finally {
+                if (patrolData != null) {
+                    try {
+                        patrolData.close();
+                    }
+                    catch (Exception ignored) {
+                        //closing a finished connection cannot fail the job
+                    }
+                }
+            }
+        }
+        return results;
+    }
+
+    /** One resort's roster. */
+    private ResortResult hashCleartextPasswords(String resort, Connection connection,
+                                                SessionData sessionData)
+        throws SQLException, NoSuchAlgorithmException {
+
+        //the two columns decide who needs doing - no flag, no marker row
+        String find = "SELECT IDNumber, Password FROM roster "
+                        + "WHERE TRIM(IFNULL(Password, '')) <> '' "
+                        + "AND TRIM(IFNULL(newPassword, '')) = ''";
+
+        SaltUtils saltShaker = new SaltUtils();
+        int hashed = 0;
+        int unhashable = 0;
+
+        try (PreparedStatement select = connection.prepareStatement(find);
+             ResultSet rows = select.executeQuery();
+             PreparedStatement update = connection.prepareStatement(
+               "UPDATE roster SET newPassword = ? WHERE IDNumber = ?")) {
+
+            while (rows.next()) {
+                String id = rows.getString("IDNumber");
+                String cleartext = rows.getString("Password");
+                String hash = saltShaker.hashPassword(sessionData, cleartext);
+                if (hash == null || hash.isEmpty()) {
+                    //readSalt failing would have exited the JVM, so this is belt and braces -
+                    //but writing an empty hash would lock the member out of their own account
+                    unhashable++;
+                    continue;
+                }
+                update.setString(1, hash);
+                update.setString(2, id);
+                update.executeUpdate();
+                hashed++;
+            }
+        }
+
+        if (hashed == 0 && unhashable == 0) {
+            return new ResortResult(resort, true, "nothing to do");
+        }
+        return new ResortResult(resort, true,
+                                hashed + " member(s) given a salted password"
+                                  + (unhashable > 0 ? ", " + unhashable + " COULD NOT BE HASHED" : "")
+                                  + " (cleartext left in place)");
+    }
+
     /**
      * Widen {@code roster.Password} to {@link Roster#MAX_PASSWORD_LENGTH} everywhere.
      *

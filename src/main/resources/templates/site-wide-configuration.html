@@ -186,6 +186,39 @@
                        'Tidy shift template times everywhere?')"/>
         </form>
 
+        <h3>Create a salted password where only cleartext exists</h3>
+        <p>
+            Most members' passwords are stored twice: once in the clear, and once as a salted
+            hash. Sign-in prefers the hash. Around a third of members across the site have
+            <i>only</i> the cleartext &mdash; they have never changed their password since hashing
+            was added &mdash; so their password is readable by anyone who can see the database, or
+            one of its backups.
+        </p>
+        <p>
+            This fills in the missing hash for those members. Because the password is stored in
+            the clear and the salt is the same site wide, it can be worked out here without the
+            member being involved.
+        </p>
+        <p>
+            <b>Nothing is deleted and no password changes.</b> The cleartext is left exactly as it
+            is, and everyone signs in afterwards with the password they already use. Removing the
+            cleartext is a separate job, to run only once these have been seen to work &mdash;
+            until then it is the only way back. Members who already have a hash are not touched.
+        </p>
+        <p>
+            Safe to run more than once: a second press reports <i>nothing to do</i>.
+        </p>
+
+        <form th:action="@{/SiteWideConfiguration}" method="post" style="display:inline">
+            <input type="hidden" name="resort" th:value="${resort}"/>
+            <input type="hidden" name="ID" th:value="${patrollerId}"/>
+            <input type="hidden" name="action" value="hashPasswords"/>
+            <input type="submit" value="Create salted passwords in every resort"
+                   onclick="return confirmActionDialog(this,
+                       'Work out and store a salted password for every member who has only a cleartext one, in EVERY resort.\n\nNo password changes and nothing is deleted - the cleartext is left in place. Safe to run more than once. Continue?',
+                       'Create salted passwords everywhere?')"/>
+        </form>
+
         <h3>Widen the password column</h3>
         <p>
             Every roster's <code>Password</code> column is <code>varchar(16)</code>, and nothing
