@@ -5,12 +5,51 @@
     <meta charset="UTF-8">
     <title th:text="${dayOfWeekName + ' ' + monthFullName + ' ' + dayOfMonth + ', ' + year}">Change Shift</title>
     <th:block th:replace="~{fragments/head :: icons}"></th:block>
+    <!-- needed by replacementNameChosen below: without it showMessageDialog is undefined, the
+         onsubmit throws, and the form posts anyway - which is the bug it is meant to prevent -->
+    <script th:src="@{/js/dialogs.js}"></script>
     <!-- header.css is pulled in by the header fragment itself, below. It also carries the shared
          page chrome - the 16px the body is inset by, and the sticky footer. -->
     <script>
         function goHome() {
             history.back();
         }
+        /**
+         * "Replace with someone else" needs a name, and a <select size="10"> posts NOTHING when
+         * no option has been clicked - so the form submitted with listName absent, the server
+         * logged "member not found: null", and the director was bounced to the calendar with no
+         * message and nothing changed. Seven times in a week, nobody reporting it, because it
+         * just looks like the button does not work.
+         */
+        function replacementNameChosen() {
+            var form = document.form02;
+            var chosen = null;
+            var radios = form.transaction;
+            if (radios == null) {
+                return true;
+            }
+            if (radios.length === undefined) {
+                chosen = radios.checked ? radios.value : null;
+            }
+            else {
+                for (var i = 0; i < radios.length; i++) {
+                    if (radios[i].checked) {
+                        chosen = radios[i].value;
+                    }
+                }
+            }
+            if (chosen !== 'replaceWithSomeoneElse') {
+                return true;
+            }
+            var list = form.listName;
+            if (list != null && list.selectedIndex >= 0 && list.value !== '') {
+                return true;
+            }
+            showMessageDialog('Choose the patroller you want on this shift from the list, '
+                              + 'then press Submit again.', null, 'No patroller chosen');
+            return false;
+        }
+
         function autoSelectRadioBtn(index) {
             if (navigator.appVersion.charAt(0) < '4') return;
             var nLen = document.form02.transaction.length;
@@ -55,7 +94,8 @@
         </tr>
     </table>
 
-    <form target="_self" th:action="@{/ProcessChangeShiftAssignments}" method="POST" id="form02" name="form02">
+    <form target="_self" th:action="@{/ProcessChangeShiftAssignments}" method="POST" id="form02" name="form02"
+          onsubmit="return replacementNameChosen();">
         <input type="hidden" name="resort" th:value="${resort}">
         <input type="hidden" name="ID" th:value="${loggedInUserId}">
 

@@ -165,8 +165,20 @@ public class ProcessChangeShiftAssignmentsController {
       }
 
     } else if ("replaceWithSomeoneElse".equals(transaction)) {
+      //Nobody picked. A <select size="10"> posts nothing until an option is clicked, so this is
+      //what the form sends when the radio was chosen but the list was not touched - the ordinary
+      //way to get here, not a broken request. It used to be reported as "member not found: null",
+      //which described the wrong problem, at ERROR, and the director was bounced to the calendar
+      //with no message at all. The browser now stops it first; this is the backstop.
+      if (StaticUtils.isEmpty(listName)) {
+        LOG.warn("replaceWithSomeoneElse: no patroller chosen from the list, nothing to do");
+        patrolData.close();
+        return redirectToChangeShift(resort, szdate1, pos1Str, index1Str, szMyID, dayOfWeek0based);
+      }
+
       member1 = patrolData.getMemberByName2(listName);
       if (member1 == null) {
+        //a name that IS posted but matches nobody - a genuinely odd request, worth an ERROR
         LOG.error("replaceWithSomeoneElse: member not found: " + listName);
         patrolData.close();
         return redirectToCalendar(resort, month1, year1, szMyID);
@@ -293,7 +305,11 @@ public class ProcessChangeShiftAssignmentsController {
     String key = szdate1 + "_" + index1Str;
     NewIndividualAssignment nia = monthNewAssignments.get(key);
     if (nia == null) {
-      LOG.error("needsReplacement: creating new record (shiftType forced to DAY_SHIFT)");
+      //INFO, not ERROR: the first time a slot is flagged there is no record to update, so
+      //creating one is the normal path. It was padding the error count 14 times a week. The
+      //shift type really is unknown here and really is forced to DAY_SHIFT, which is the one
+      //part worth keeping in the log.
+      LOG.info("needsReplacement: first flag on " + key + ", creating record (shiftType DAY_SHIFT)");
       nia = new NewIndividualAssignment(calendarToday.getTime(), nPos1, nIndex1AsNum,
                                        NewIndividualAssignment.DAY_TYPE,
                                        NewIndividualAssignment.FLAG_BIT_NEEDS_REPLACEMENT,
@@ -380,6 +396,29 @@ public class ProcessChangeShiftAssignmentsController {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Back to the shift the director was changing, rather than out to the month calendar.
+   *
+   * <p>Used when nothing was actually submitted - they land on the same page with the roster list
+   * still there, which is self-explanatory. Being returned to the calendar instead reads as "that
+   * worked", when nothing happened at all.
+   */
+  private String redirectToChangeShift(String resort, String szdate1, String pos1Str,
+                                       String index1Str, String szMyID, int dayOfWeek0based) {
+    //szdate1 is yyyy-mm-dd_n; the page wants the parts separately
+    String datePart = szdate1 == null ? "" : szdate1.split("_")[0];
+    String[] ymd = datePart.split("-");
+    if (ymd.length != 3) {
+      return redirectToCalendar(resort, 1, 1970, szMyID);
+    }
+    return "redirect:/ChangeShiftAssignments?resort=" + resort
+             + "&dayOfWeek=" + dayOfWeek0based
+             + "&date=" + Integer.parseInt(ymd[2])
+             + "&month=" + (Integer.parseInt(ymd[1]) - 1)
+             + "&year=" + ymd[0]
+             + "&pos=" + pos1Str + "&index=" + index1Str + "&ID=" + szMyID;
   }
 
   private String redirectToCalendar(String resort, int month1, int year1, String szMyID) {
