@@ -1283,16 +1283,47 @@ public class Roster {
    */
   public static final int MAX_PASSWORD_LENGTH = 64;
 
-  public void updatePassword(Connection connection, String resort, String newPassword) throws SQLException {
-    String sql = "UPDATE roster SET Password = ? WHERE IDNumber = ?";
+  /**
+   * Set a member's password from the reset flow: store the salted hash and leave NO cleartext.
+   *
+   * <p>This used to write the cleartext column alone, which had two consequences. The hash was
+   * left holding the <em>previous</em> password, so both the old and the new one opened the
+   * account from then on - a reset revoked nothing, which is the one thing a reset is for. And it
+   * wrote a readable password into a column the site is in the middle of emptying: 160 members
+   * across 28 resorts are in that state, surfacing at about six logins a day as
+   * {@link com.gledhills.calendar.utils.PatrolData.LoginOutcome#PLAINTEXT_PASSWORD_DESPITE_HASH}.
+   *
+   * <p>Writing the hash and blanking the cleartext leaves exactly one credential. The last-name
+   * sign-in is not opened up by the blank cleartext, because that path requires <b>both</b>
+   * columns to be empty and the hash is now set.
+   *
+   * <p>If the password cannot be hashed the whole thing throws rather than falling back to
+   * writing cleartext: the caller has not yet marked the reset token used, so the member simply
+   * retries, and a half-written credential is never left behind.
+   */
+  public void updatePassword(Connection connection, String resort, String newPassword,
+                             SessionData sessionData) throws SQLException {
+    String hash;
+    try {
+      hash = new SaltUtils().hashPassword(sessionData, newPassword);
+    }
+    catch (NoSuchAlgorithmException e) {
+      throw new SQLException("cannot hash the new password, reset abandoned", e);
+    }
+    if (hash == null || hash.trim().isEmpty()) {
+      //blanking the cleartext with no usable hash would leave the member no way in at all
+      throw new SQLException("hashing the new password produced nothing, reset abandoned");
+    }
 
+    String sql = "UPDATE roster SET Password = '', newPassword = ? WHERE IDNumber = ?";
     SqlWriter.executeUpdate(LOG, connection, "updatePassword", sql, stmt -> {
-      stmt.setString(1, newPassword);
+      stmt.setString(1, hash);
       stmt.setString(2, this.getID());
     });
 
-    // Update in-memory password field
-    memberData[PASSWORD] = newPassword;
+    // keep the in-memory row consistent with what was just written
+    memberData[PASSWORD] = "";
+    memberData[NEW_PASSWORD] = hash;
   }
 
   public boolean okToDisplay(boolean EveryBody, boolean SubList, boolean bListAll,

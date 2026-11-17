@@ -278,7 +278,7 @@ public class MemberLoginController {
       }
 
       // 6. Update password in database
-      member.updatePassword(conn, resort, newPassword);
+      member.updatePassword(conn, resort, newPassword, sessionData);
 
       // 7. Mark token as used
       resetToken.markAsUsed(LOG, conn, resort);
