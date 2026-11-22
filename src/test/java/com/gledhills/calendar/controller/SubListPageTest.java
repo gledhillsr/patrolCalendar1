@@ -97,14 +97,19 @@ class SubListPageTest {
     }
   }
 
-  /** Sample carries an "Other" substitute, so this exercises the exclusion on real data. */
+  /**
+   * Sample carries an active "Other" substitute; Other is a substituting classification. (Alumni
+   * are excluded, but Sample has none, so that half is pinned in SubstituteListRuleTest.)
+   */
   @Test
-  void alumniAndOtherAreNotListed() throws Exception {
+  void anActiveOtherSubstituteIsListed() throws Exception {
     Set<String> listed = names(page("/SubList"));
+    Set<String> others = availableSubstitutesWithClassification("OTH");
 
-    for (String excluded : namesWithClassification("OTH", "ALM")) {
-      assertFalse(listed.contains(excluded),
-                  excluded + " is Alumni or Other and should not be a listed substitute: " + listed);
+    assertFalse(others.isEmpty(), "the sample roster should hold an active Other substitute");
+    for (String other : others) {
+      assertTrue(listed.contains(other),
+                 other + " is an active Other substitute and should be listed: " + listed);
     }
   }
 
@@ -210,20 +215,18 @@ class SubListPageTest {
     return found;
   }
 
-  /** Members carrying one of the given classification codes, whatever their substitute flag. */
-  private Set<String> namesWithClassification(String... codes) {
+  /** Members of the given classification whom the rule says are available substitutes. */
+  private Set<String> availableSubstitutesWithClassification(String code) {
     Set<String> found = new LinkedHashSet<>();
-    List<String> wanted = List.of(codes);
     withPatrolData((log, patrolData) -> {
       java.sql.ResultSet results = patrolData.resetRoster();
       Roster member;
       while ((member = patrolData.nextMember("&nbsp;", results)) != null) {
-        if (wanted.contains(member.getClassification())) {
+        if (code.equals(member.getClassification()) && member.isAvailableSubstitute(false)) {
           found.add(member.getFullName_lastNameFirst());
         }
       }
     });
-    assertFalse(found.isEmpty(), "the sample roster should hold an Other or Alumni member");
     return found;
   }
 

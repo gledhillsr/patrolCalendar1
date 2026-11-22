@@ -58,10 +58,10 @@ class SubstituteListRuleTest {
                 "and being active is no use without the flag");
   }
 
-  /** Alumni and "Other" do not stand in for shifts, whatever their flag says. */
+  /** Alumni do not stand in for shifts, whatever their flag says. */
   @Test
-  void alumniAndOtherAreNeverAvailable() {
-    for (String code : new String[] {"ALM", "alm", " ALM ", "OTH", "oth"}) {
+  void alumniAreNeverAvailable() {
+    for (String code : new String[] {"ALM", "alm", " ALM "}) {
       assertFalse(substitute("yes", "2", code).isAvailableSubstitute(false),
                   "[" + code + "] should never be an available substitute");
     }
@@ -70,7 +70,7 @@ class SubstituteListRuleTest {
   /** Everything else qualifies, including a code the roster does not recognise. */
   @Test
   void everyOtherClassificationIsAvailable() {
-    for (String code : new String[] {"BAS", "SR", "SRA", "AUX", "TRA", "CAN", "INA",
+    for (String code : new String[] {"BAS", "SR", "SRA", "AUX", "TRA", "CAN", "INA", "OTH", "oth",
                                      "", "SOMETHING_NEW"}) {
       assertTrue(substitute("yes", "2", code).isAvailableSubstitute(false),
                  "[" + code + "] should be an available substitute");
@@ -88,11 +88,9 @@ class SubstituteListRuleTest {
 
   /** The box does not resurrect the classifications that are excluded outright. */
   @Test
-  void theProBoxDoesNotPullInAlumniOrOther() {
-    for (String code : new String[] {"ALM", "OTH"}) {
-      assertFalse(substitute("yes", "2", code).isAvailableSubstitute(true),
-                  "[" + code + "] should stay out even with Pro ticked");
-    }
+  void theProBoxDoesNotPullInAlumni() {
+    assertFalse(substitute("yes", "2", "ALM").isAvailableSubstitute(true),
+                "Alumni should stay out even with Pro ticked");
   }
 
   /** okToDisplay's SubList override has to agree, or EmailForm mails a different set. */

@@ -1046,15 +1046,18 @@ public class Roster {
    * Everything else qualifies - a short exclusion list rather than a long allow list, so a
    * classification added later is available by default. Pro is handled separately: it is excluded
    * unless the caller asks for it, which is the "Pro" checkbox on SubList.
+   *
+   * "Other" (OTH) used to be here too and was taken out at the site owner's request: patrols file
+   * real, active substitutes under Other (Casper Mountain does), and they belong on the list.
    */
-  private static final List<String> NOT_SUBSTITUTING = List.of("ALM", "OTH");
+  private static final List<String> NOT_SUBSTITUTING = List.of("ALM");
 
   private static final String PRO_CLASSIFICATION = "PRO";
 
   /**
    * On the substitute list, still patrolling, and of a classification that stands in for shifts.
    *
-   * Somebody who went inactive - or who is Alumni or "Other" - without clearing their substitute
+   * Somebody who went inactive - or who is Alumni - without clearing their substitute
    * flag should not be called. SubList and the email its button offers both ask this rather than
    * reading the flag themselves, and note okToDisplay's SubList branch is an override that skips
    * its own classification and commitment tests, so this method is the only thing holding those

@@ -293,7 +293,11 @@ public class UpdateInfoController {
             form.setPager(roster.memberData[Roster.PAGER]);
             form.setEmail(roster.memberData[Roster.EMAIL]);
             form.setEmergencyCallUp(roster.memberData[Roster.EMERGENCY]);
-            form.setSubstituteList(roster.memberData[Roster.SUB]);
+            //The form's select offers only Y and N. Any other stored value (blank, null, "n ", "1",
+            //older free text) matches neither option, so the browser fell back to the first one
+            //and the record said "Yes" for a member SubList - which asks isOnSubstituteList() -
+            //correctly leaves off. Show the answer the rule gives, so the two cannot disagree.
+            form.setSubstituteList(roster.isOnSubstituteList() ? "Y" : "N");
             form.setPassword(""); // Never populate password from database
             form.setIdNumber(roster.memberData[Roster.ID_NUM]); // For setNewID functionality
 
