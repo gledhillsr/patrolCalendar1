@@ -796,6 +796,41 @@ public class Roster {
     memberData[LAST_UPDATED] = str.toString();
   }
 
+  /**
+   * The {@code newPassword} for a row being INSERTed. Two callers, and they want different things:
+   * <ul>
+   *   <li>Add Patroller (and the nsp.org import): a password was typed, so hash it.</li>
+   *   <li>Change ID Number: the member is re-inserted under a new id with whatever was read from
+   *       the old row. With no cleartext the password field is blank, and recomputing from it
+   *       replaced their real salted password with the hash of an empty one - which a blank
+   *       password box then matched. Their stored hash is carried across instead.</li>
+   * </ul>
+   * A blank password with nothing to carry stores no hash at all, so the member counts as having
+   * no password, as {@code PatrolData.judgeCredentials} expects.
+   */
+  private String saltedPasswordToInsert(SessionData sessionData) {
+    String typed = memberData[PASSWORD];
+    if (typed != null && !typed.trim().isEmpty()) {
+      String hash = hashOrNull(sessionData, typed);
+      if (hash == null) {
+        throw new IllegalStateException("could not hash the password for " + memberData[ID_NUM]);
+      }
+      return hash;
+    }
+    String carried = memberData[NEW_PASSWORD];
+    return carried == null ? "" : carried.trim();
+  }
+
+  private static String hashOrNull(SessionData sessionData, String password) {
+    try {
+      String hash = new SaltUtils().hashPassword(sessionData, password);
+      return (hash == null || hash.isEmpty()) ? null : hash;
+    }
+    catch (NoSuchAlgorithmException e) {
+      return null;
+    }
+  }
+
   private String buildValuesForInsertQuery(SessionData sessionData) {
     //NOTE: any changes to this code, should also be reflected in buildBodyForUpdateQuery
     int i;
@@ -808,18 +843,12 @@ public class Roster {
       if (isUnsupportedCreditsField(order[i])) {
         valueStr = "0";
       }
-      else if (i == NEW_PASSWORD) {
-        //new password is calculated,  it did not previously exist
-        try {
-          SaltUtils saltShaker = new SaltUtils();
-          valueStr = saltShaker.hashPassword(sessionData, memberData[PASSWORD]);
-          /*
-          TODO FUTURE, zero out PASSWORD memberData[PASSWORD]
-           */
-        }
-        catch (NoSuchAlgorithmException e) {
-          e.printStackTrace();
-        }
+      else if (order[i] == PASSWORD) {
+        //only the salted password is stored - never the cleartext
+        valueStr = "";
+      }
+      else if (order[i] == NEW_PASSWORD) {
+        valueStr = saltedPasswordToInsert(sessionData);
       }
       qryString.append(sqlLiteral(valueStr));
       if (i < DB_SIZE - 1) {
@@ -870,25 +899,24 @@ public class Roster {
       if (isUnsupportedCreditsField(order[i])) {
         valueStr = "0";
       }
-      else if (order[i] == PASSWORD && (memberData[PASSWORD] == null || memberData[PASSWORD].trim().isEmpty())) {
-        //the password field is blank, which is normal when not CHANGING the password.  So DON'T accidentally overwrite the existing password
-        continue;
+      else if (order[i] == PASSWORD) {
+        if (memberData[PASSWORD] == null || memberData[PASSWORD].trim().isEmpty()) {
+          //the password field is blank, which is normal when not CHANGING the password.  So DON'T accidentally overwrite the existing password
+          continue;
+        }
+        //a password is being set: the cleartext column is blanked, only the hash below is kept
+        valueStr = "";
       }
       else if (order[i] == NEW_PASSWORD) {
         if (memberData[PASSWORD] == null || memberData[PASSWORD].trim().isEmpty()) {
           //the password field is blank, which is normal when not CHANGING the password.  So DON'T accidentally overwrite the existing "new password"
           continue;
         }
-        //the "new password" is calculated from a non-empty password field
-        try {
-          SaltUtils saltShaker = new SaltUtils();
-          valueStr = saltShaker.hashPassword(sessionData, memberData[PASSWORD]);
-          /*
-          TODO FUTURE, zero out PASSWORD memberData[PASSWORD]
-           */
-        }
-        catch (NoSuchAlgorithmException e) {
-          e.printStackTrace();
+        valueStr = hashOrNull(sessionData, memberData[PASSWORD]);
+        if (valueStr == null) {
+          //no usable hash - writing one would lock the member out, so leave both columns alone
+          throw new IllegalStateException("could not hash the new password for "
+                                            + memberData[ID_NUM]);
         }
       }
       qryString.append(dbData[order[i]][DB_NAME]).append(" = ").append(sqlLiteral(valueStr)).append(" ");

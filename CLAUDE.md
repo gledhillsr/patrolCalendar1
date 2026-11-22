@@ -1085,18 +1085,39 @@ the fallback and still holds every individual failure.
 (`varchar(128)`, a salted SHA-512 hex digest, added later). `judgeCredentials` tries the hash
 first, then the cleartext, then — only when **both** are empty — the member's last name.
 
-**`Password` cannot be retired yet, and the number is the reason.** Of 3,310 members across the
-54 rosters, 1,663 have a hash and **1,319 have cleartext only** — they have never changed their
-password since hashing was added, so the cleartext is their single credential. Nine resorts have
-no hashes at all (WelchVillage 127/127, WhitePine 21/21, psiaPineMountain 17/17, ElmCreek 108/109,
-Willamette 79/82). 328 have neither and sign in with their last name. Dropping the column today
-locks out 40% of the site.
+**`SaltUtils.hashPassword` trims and lowercases before hashing**, so the salted password ignores
+case and surrounding space exactly as the cleartext check does — retiring the cleartext changes
+nothing a member types. It is the only function that makes a hash.
 
-**The way out is to upgrade on login**, not a migration: `judgeCredentials` already knows the
-plaintext matched, so that branch is the one place that can hash what the member just typed, write
-it to `newPassword`, and blank `Password`. The column then drains as people sign in over a season,
-and whoever is left can be force-reset. Nothing else can do it — the cleartext is the only copy,
-and a batch job has nothing to hash that the member has not just handed over.
+**The cleartext is being retired in two ways**, both judged on the data and both safe to repeat:
+
+- **At sign-in** (`PatrolData.retireCleartextOnLogin`). Signed in by the cleartext → the typed
+  password is hashed into `newPassword` and the cleartext blanked; for an out-of-step account that
+  also revokes the old password its stale hash stood for. Signed in by the hash with the same
+  password still in cleartext → the cleartext is blanked. **Signed in by the hash while the
+  cleartext holds a *different* password → left alone**: that is a reset from before `3ff8cfb`,
+  the hash is the *old* password, and blanking would undo the reset — and let whoever knew the old
+  password lock the owner out of the new one. A failure never fails the sign-in.
+- **In bulk**, Directors → Site Wide Configuration → "Blank matching cleartext passwords in every
+  resort", which blanks wherever the cleartext hashes to the stored `newPassword` and reports how
+  many remain per resort and site-wide. What remains is members with no hash and out-of-step
+  accounts; those only clear when the member signs in with the cleartext (or resets).
+
+**Nothing writes the cleartext any more.** The Roster SQL builders (Add Patroller, My Info,
+Change ID Number, the nsp.org import) store only the salted password. Two things there are easy to
+break:
+
+- **Change ID Number re-inserts the member through `getInsertSQLString`** with whatever was read
+  from the old row, so the insert builder must *carry* `newPassword` across when no password was
+  typed. It used to recompute it from the (by then blank) cleartext column, replacing a member's
+  real password with the hash of an empty one.
+- **The hash of an empty password is not a password.** Add Patroller stored one whenever nothing
+  was typed, and since the password box is not required, a blank password then signed in.
+  `judgeCredentials` refuses a blank password outright, and `isValidLogin` treats a stored hash of
+  `""` as no hash — so those members fall back to their last name like everyone else with no
+  password. The builders no longer write one.
+
+`BlankCleartextPasswordsTest` pins all of it, including the refusals.
 
 **The column is `varchar(64)`, and `Roster.MAX_PASSWORD_LENGTH` is the one place that says so.**
 It was `varchar(16)` with nothing checking the length, so a password manager's password reached
@@ -1109,12 +1130,8 @@ rather than on a flag, so it is idempotent and finishes an interrupted run. The 
 the length **before it looks the token up**, which is what keeps a too-long password from costing
 the member their link. `PasswordLengthTest` pins that ordering.
 
-**A password reset does not revoke the old password.** `Roster.updatePassword` writes cleartext
-only and leaves `newPassword` holding the hash of the *previous* password — so after a reset the
-old password still authenticates on the hash branch while the new one works on the cleartext
-branch. Both open the account. Fixing it means writing the new hash (and blanking the cleartext)
-in that method; it is not done, and it is the reason a reset cannot currently be relied on to lock
-somebody out.
+**A password reset revokes the old password** (`3ff8cfb`): `Roster.updatePassword` writes the new
+hash and blanks the cleartext.
 
 ### The Site's Own Identity
 

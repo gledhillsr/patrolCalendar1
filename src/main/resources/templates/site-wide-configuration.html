@@ -186,37 +186,38 @@
                        'Tidy shift template times everywhere?')"/>
         </form>
 
-        <h3>Create a salted password where only cleartext exists</h3>
+        <h3>Blank cleartext passwords the salted password already covers</h3>
         <p>
-            Most members' passwords are stored twice: once in the clear, and once as a salted
-            hash. Sign-in prefers the hash. Around a third of members across the site have
-            <i>only</i> the cleartext &mdash; they have never changed their password since hashing
-            was added &mdash; so their password is readable by anyone who can see the database, or
-            one of its backups.
+            Phase 2 of removing cleartext passwords (phase 1 gave every member a salted one).
+            For each member, the cleartext password is hashed exactly as sign-in hashes what they
+            type. Where that equals their stored salted password, the cleartext is
+            <b>blanked</b>: sign-in tries the salted password first, so they get in exactly as
+            before.
         </p>
         <p>
-            This fills in the missing hash for those members. Because the password is stored in
-            the clear and the salt is the same site wide, it can be worked out here without the
-            member being involved.
+            Members are left alone, and counted, when they have no salted password, or when the
+            salted password is of some <i>other</i> password (out of step &mdash; usually a reset
+            made before resets were fixed). For those the cleartext is the credential known to
+            work.
         </p>
         <p>
-            <b>Nothing is deleted and no password changes.</b> The cleartext is left exactly as it
-            is, and everyone signs in afterwards with the password they already use. Removing the
-            cleartext is a separate job, to run only once these have been seen to work &mdash;
-            until then it is the only way back. Members who already have a hash are not touched.
+            Nothing a member types changes: the salted password ignores case and surrounding
+            spaces, just as the cleartext check did. <b>There is no undo</b> short of restoring
+            the roster from a backup, so take a <code>mysqldump</code> first.
         </p>
         <p>
+            The results say how many cleartext passwords remain in each resort and in total.
             Safe to run more than once: a second press reports <i>nothing to do</i>.
         </p>
 
         <form th:action="@{/SiteWideConfiguration}" method="post" style="display:inline">
             <input type="hidden" name="resort" th:value="${resort}"/>
             <input type="hidden" name="ID" th:value="${patrollerId}"/>
-            <input type="hidden" name="action" value="hashPasswords"/>
-            <input type="submit" value="Create salted passwords in every resort"
+            <input type="hidden" name="action" value="blankCleartext"/>
+            <input type="submit" value="Blank matching cleartext passwords in every resort"
                    onclick="return confirmActionDialog(this,
-                       'Work out and store a salted password for every member who has only a cleartext one, in EVERY resort.\n\nNo password changes and nothing is deleted - the cleartext is left in place. Safe to run more than once. Continue?',
-                       'Create salted passwords everywhere?')"/>
+                       'Blank the cleartext password of every member whose salted password matches it, in EVERY resort.\n\nThose members then sign in by the salted password only, with the same password as before. There is no undo except restoring from a backup. Continue?',
+                       'Blank cleartext passwords everywhere?')"/>
         </form>
 
         <h3>Widen the password column</h3>
@@ -299,6 +300,7 @@
                 <span th:text="${okCount}">0</span> of
                 <span th:text="${#lists.size(results)}">0</span> resorts reported success.
             </p>
+            <p th:if="${resultsSummary}"><b th:text="${resultsSummary}">Site wide totals</b></p>
             <table class="results">
                 <tr>
                     <th>Resort</th>

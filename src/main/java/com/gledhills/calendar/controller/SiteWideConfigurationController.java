@@ -151,9 +151,13 @@ public class SiteWideConfigurationController {
                 results = shiftLabels(sessionData, LOG);
                 heading = "Shift Label column added and old Start values sorted";
             }
-            else if ("hashPasswords".equals(action)) {
-                results = hashCleartextPasswords(sessionData, LOG);
-                heading = "Salted password created where only cleartext existed";
+            else if ("blankCleartext".equals(action)) {
+                int[] siteTotals = new int[2];
+                results = blankMatchingCleartext(sessionData, LOG, siteTotals);
+                heading = "Cleartext passwords blanked where the salted password matches";
+                model.addAttribute("resultsSummary",
+                                   "Site wide: " + siteTotals[0] + " cleartext password(s) blanked, "
+                                     + siteTotals[1] + " remain.");
             }
             else if ("widenPassword".equals(action)) {
                 results = widenPasswordColumn(sessionData, LOG);
@@ -323,25 +327,31 @@ public class SiteWideConfigurationController {
      * have corrected it, and their answer is the authority.
      */
     /**
-     * Give every member who has only a cleartext password a salted one as well.
+     * Phase 2 of removing cleartext passwords: blank the cleartext wherever the salted password
+     * already stands in for it.
      *
-     * <p><b>Phase 1 of removing cleartext passwords, and it removes none.</b> It only ever fills
-     * in {@code newPassword} where it was empty - nothing is deleted, nothing a member types
-     * changes, and the cleartext column is left exactly as it was. That is deliberate: until
-     * every row has been seen to authenticate against its new hash, the cleartext is the only way
-     * back. Blanking it is a separate job to run afterwards.
+     * <p><b>A row is blanked only when its cleartext, hashed exactly the way sign-in hashes what a
+     * member types, equals the stored {@code newPassword}.</b> That is the proof the member can
+     * still get in afterwards: sign-in hashes what is typed the same way and tries the hash first.
+     * SaltUtils trims and lowercases before hashing, so losing the case-insensitive cleartext
+     * check changes nothing a member types. Everything else is left alone and counted:
+     * <ul>
+     *   <li><i>no salted password</i> - blanking would leave them with nothing, or with only the
+     *       last-name fallback, which anyone could use;</li>
+     *   <li><i>out of step</i> - the hash is of some other password (usually a reset made before
+     *       3ff8cfb). Which of the two is the real one cannot be told from the data, and the
+     *       cleartext is the one known to be working.</li>
+     * </ul>
      *
-     * <p>This is possible at all because the password is stored in the clear and the salt is
-     * site-wide rather than per-member, so the hash can be computed here without the member being
-     * present. Accounts that already have a hash are not touched, including ones whose two
-     * credentials have drifted apart - see {@code LoginOutcome.PLAINTEXT_PASSWORD_DESPITE_HASH},
-     * which logs those as they sign in. Deciding what a drifted account's real password is cannot
-     * be done from the data, so it is not attempted here.
+     * <p>The UPDATE repeats the values it read in its WHERE clause, so a member who changes their
+     * password between the read and the write is not blanked on stale evidence.
      *
-     * <p>Idempotent by looking at the columns: a second press finds nothing to do. No password,
-     * hashed or otherwise, is ever written to the log.
+     * <p>Idempotent: a second press finds nothing to do. The report says how many cleartext
+     * passwords remain in each resort and site-wide, which is the number that has to reach zero
+     * before the column can be dropped. No password, hashed or otherwise, is written to the log.
      */
-    private List<ResortResult> hashCleartextPasswords(SessionData sessionData, Logger LOG) {
+    List<ResortResult> blankMatchingCleartext(SessionData sessionData, Logger LOG,
+                                              int[] siteTotals) {
         List<ResortResult> results = new ArrayList<>();
 
         for (String resort : new TreeSet<>(PatrolData.resortMap.keySet())) {
@@ -352,10 +362,14 @@ public class SiteWideConfigurationController {
                     results.add(new ResortResult(resort, false, "no database"));
                     continue;
                 }
-                results.add(hashCleartextPasswords(resort, patrolData.getConnection(), sessionData));
+                CleartextOutcome outcome =
+                  blankMatchingCleartext(patrolData.getConnection(), sessionData, null);
+                siteTotals[0] += outcome.blanked;
+                siteTotals[1] += outcome.remaining();
+                results.add(new ResortResult(resort, outcome.unhashable == 0, outcome.describe()));
             }
             catch (Exception e) {
-                LOG.logException("password hashing job failed for " + resort, e);
+                LOG.logException("cleartext blanking job failed for " + resort, e);
                 results.add(new ResortResult(resort, false,
                                              e.getClass().getSimpleName() + ": " + e.getMessage()));
             }
@@ -373,49 +387,107 @@ public class SiteWideConfigurationController {
         return results;
     }
 
-    /** One resort's roster. */
-    private ResortResult hashCleartextPasswords(String resort, Connection connection,
-                                                SessionData sessionData)
+    /** What one resort's pass found. */
+    static final class CleartextOutcome {
+        int blanked;
+        int noHash;
+        int outOfStep;
+        int unhashable;
+
+        int remaining() {
+            return noHash + outOfStep + unhashable;
+        }
+
+        String describe() {
+            if (blanked == 0 && remaining() == 0) {
+                return "nothing to do - no cleartext passwords";
+            }
+            StringBuilder text = new StringBuilder();
+            text.append(blanked).append(" cleartext password(s) blanked; ")
+                .append(remaining()).append(" remain");
+            if (remaining() > 0) {
+                List<String> why = new ArrayList<>();
+                if (outOfStep > 0) {
+                    why.add(outOfStep + " salted password out of step");
+                }
+                if (noHash > 0) {
+                    why.add(noHash + " no salted password");
+                }
+                if (unhashable > 0) {
+                    why.add(unhashable + " COULD NOT BE HASHED");
+                }
+                text.append(" (").append(String.join(", ", why)).append(")");
+            }
+            return text.toString();
+        }
+    }
+
+    /**
+     * One resort's roster.
+     *
+     * @param onlyIds when not null, only these members are considered - for tests, which must not
+     *                touch the real members of the resort they run against
+     */
+    static CleartextOutcome blankMatchingCleartext(Connection connection, SessionData sessionData,
+                                                   List<String> onlyIds)
         throws SQLException, NoSuchAlgorithmException {
 
-        //the two columns decide who needs doing - no flag, no marker row
-        String find = "SELECT IDNumber, Password FROM roster "
-                        + "WHERE TRIM(IFNULL(Password, '')) <> '' "
-                        + "AND TRIM(IFNULL(newPassword, '')) = ''";
+        StringBuilder find = new StringBuilder(
+          "SELECT IDNumber, Password, IFNULL(newPassword, '') AS newPassword FROM roster "
+            + "WHERE TRIM(IFNULL(Password, '')) <> ''");
+        if (onlyIds != null) {
+            find.append(" AND IDNumber IN (")
+                .append(String.join(",", java.util.Collections.nCopies(onlyIds.size(), "?")))
+                .append(")");
+        }
 
         SaltUtils saltShaker = new SaltUtils();
-        int hashed = 0;
-        int unhashable = 0;
+        CleartextOutcome outcome = new CleartextOutcome();
 
-        try (PreparedStatement select = connection.prepareStatement(find);
-             ResultSet rows = select.executeQuery();
-             PreparedStatement update = connection.prepareStatement(
-               "UPDATE roster SET newPassword = ? WHERE IDNumber = ?")) {
-
-            while (rows.next()) {
-                String id = rows.getString("IDNumber");
-                String cleartext = rows.getString("Password");
-                String hash = saltShaker.hashPassword(sessionData, cleartext);
-                if (hash == null || hash.isEmpty()) {
-                    //readSalt failing would have exited the JVM, so this is belt and braces -
-                    //but writing an empty hash would lock the member out of their own account
-                    unhashable++;
-                    continue;
+        try (PreparedStatement select = connection.prepareStatement(find.toString());
+             PreparedStatement blank = connection.prepareStatement(
+               "UPDATE roster SET Password = '' "
+                 + "WHERE IDNumber = ? AND BINARY Password = BINARY ? "
+                 + "AND BINARY newPassword = BINARY ?")) {
+            if (onlyIds != null) {
+                for (int i = 0; i < onlyIds.size(); i++) {
+                    select.setString(i + 1, onlyIds.get(i));
                 }
-                update.setString(1, hash);
-                update.setString(2, id);
-                update.executeUpdate();
-                hashed++;
+            }
+            try (ResultSet rows = select.executeQuery()) {
+                while (rows.next()) {
+                    String id = rows.getString("IDNumber");
+                    String cleartext = rows.getString("Password");
+                    String storedHash = rows.getString("newPassword").trim();
+
+                    if (storedHash.isEmpty()) {
+                        outcome.noHash++;
+                        continue;
+                    }
+                    //hashed exactly as isValidLogin hashes what a member types: trimmed
+                    String hash = saltShaker.hashPassword(sessionData, cleartext.trim());
+                    if (hash == null || hash.isEmpty()) {
+                        outcome.unhashable++;
+                        continue;
+                    }
+                    if (!hash.equals(storedHash)) {
+                        outcome.outOfStep++;
+                        continue;
+                    }
+                    blank.setString(1, id);
+                    blank.setString(2, cleartext);
+                    blank.setString(3, rows.getString("newPassword"));
+                    if (blank.executeUpdate() > 0) {
+                        outcome.blanked++;
+                    }
+                    else {
+                        //changed under us between the read and the write - left for next time
+                        outcome.outOfStep++;
+                    }
+                }
             }
         }
-
-        if (hashed == 0 && unhashable == 0) {
-            return new ResortResult(resort, true, "nothing to do");
-        }
-        return new ResortResult(resort, true,
-                                hashed + " member(s) given a salted password"
-                                  + (unhashable > 0 ? ", " + unhashable + " COULD NOT BE HASHED" : "")
-                                  + " (cleartext left in place)");
+        return outcome;
     }
 
     /**

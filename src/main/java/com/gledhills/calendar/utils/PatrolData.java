@@ -1076,6 +1076,11 @@ public class PatrolData {
    */
   static LoginOutcome judgeCredentials(String storedPlaintextPassword, String storedHashedPassword,
                                        String hashOfIncomingPassword, String lastName, String incomingPassword) {
+    if (incomingPassword == null || incomingPassword.trim().isEmpty()) {
+      //never a credential: the last-name fallback below cannot match it either, but a stored hash
+      //of an empty password (Add Patroller wrote those when no password was typed) would
+      return LoginOutcome.REJECTED;
+    }
     boolean hasPlaintextPassword = storedPlaintextPassword != null && !storedPlaintextPassword.trim().isEmpty();
     boolean hasHashedPassword = storedHashedPassword != null && !storedHashedPassword.trim().isEmpty();
 
@@ -1096,6 +1101,79 @@ public class PatrolData {
       return LoginOutcome.LAST_NAME_NO_PASSWORD_SET;
     }
     return LoginOutcome.REJECTED;
+  }
+
+  /**
+   * After a successful sign-in, move the member off their cleartext password - upgrade on login.
+   *
+   * <ul>
+   *   <li><b>Signed in by the cleartext</b> (with or without a stale hash): store the salted hash
+   *       of the password just typed and blank the cleartext. For an out-of-step account this
+   *       also revokes the old password the stale hash stood for - what a reset was meant to do.</li>
+   *   <li><b>Signed in by the hash, cleartext still present and the same password</b>: blank the
+   *       cleartext.</li>
+   *   <li><b>Signed in by the hash, cleartext a DIFFERENT password</b>: left alone. The hash is
+   *       the old password and the cleartext the newer one from a reset; blanking would undo the
+   *       reset, and if the old password was why they reset, whoever knew it could sign in and
+   *       wipe out the owner's new one. Logged so it is countable.</li>
+   * </ul>
+   *
+   * <p>Each UPDATE repeats the hash it read in its WHERE clause, so a password changed in between
+   * is not overwritten on stale evidence. A failure here is logged and never fails the sign-in -
+   * the member typed the right password, and the cleartext is still there to try again next time.
+   * No password, hashed or otherwise, is written to the log.
+   */
+  private void retireCleartextOnLogin(Connection c, String resort, String id, LoginOutcome outcome,
+                                      String storedPlaintext, String storedHash,
+                                      String incomingPass, SessionData sessionData) {
+    boolean hasPlaintext = storedPlaintext != null && !storedPlaintext.trim().isEmpty();
+    if (!hasPlaintext) {
+      return;
+    }
+    String hashAsRead = storedHash == null ? "" : storedHash;
+    try {
+      if (outcome == LoginOutcome.HASHED_PASSWORD) {
+        if (!storedPlaintext.equalsIgnoreCase(incomingPass)) {
+          LOG.warn("old password used while a newer cleartext password is stored - cleartext kept. "
+                     + "resort=" + resort + ", id=" + id);
+          return;
+        }
+        try (PreparedStatement blank = c.prepareStatement(
+          "UPDATE roster SET Password = '' WHERE IDNumber = ? AND IFNULL(newPassword, '') = ?")) {
+          blank.setString(1, id);
+          blank.setString(2, hashAsRead);
+          if (blank.executeUpdate() > 0) {
+            LOG.info("cleartext password blanked on login. resort=" + resort + ", id=" + id);
+          }
+        }
+      }
+      else if (outcome == LoginOutcome.PLAINTEXT_PASSWORD
+                 || outcome == LoginOutcome.PLAINTEXT_PASSWORD_DESPITE_HASH) {
+        String hash = new SaltUtils().hashPassword(sessionData, incomingPass);
+        if (hash == null || hash.isEmpty()) {
+          //never blank the cleartext without a usable hash to replace it - that is a lockout
+          LOG.error("could not hash on login, cleartext kept. resort=" + resort + ", id=" + id);
+          return;
+        }
+        try (PreparedStatement upgrade = c.prepareStatement(
+          "UPDATE roster SET Password = '', newPassword = ? "
+            + "WHERE IDNumber = ? AND IFNULL(newPassword, '') = ?")) {
+          upgrade.setString(1, hash);
+          upgrade.setString(2, id);
+          upgrade.setString(3, hashAsRead);
+          if (upgrade.executeUpdate() > 0) {
+            LOG.info("cleartext password replaced by a salted one on login"
+                       + (outcome == LoginOutcome.PLAINTEXT_PASSWORD_DESPITE_HASH
+                            ? " (stale salted password revoked)" : "")
+                       + ". resort=" + resort + ", id=" + id);
+          }
+        }
+      }
+    }
+    catch (Exception e) {
+      LOG.error("could not retire cleartext password on login, left in place. resort=" + resort
+                  + ", id=" + id + ": " + e.getClass().getSimpleName());
+    }
   }
 
   public boolean isValidLogin(PrintWriter out, String resort, String ID, String incomingPass, SessionData sessionData) {
@@ -1148,9 +1226,19 @@ public class PatrolData {
         lastName = lastName.trim();
         incomingPass = incomingPass.trim();
 
+        String storedHashColumn = hashedPassword;   //as read, for the upgrade's WHERE clause
         String hashOfIncomingPassword = null;
-        if (hashedPassword != null && !hashedPassword.isEmpty()) {
-          hashOfIncomingPassword = new SaltUtils().hashPassword(sessionData, incomingPass);
+        if (hashedPassword != null && !hashedPassword.trim().isEmpty()) {
+          SaltUtils saltShaker = new SaltUtils();
+          if (hashedPassword.equals(saltShaker.hashPassword(sessionData, ""))) {
+            //the hash of an EMPTY password, which Add Patroller stored when none was typed. It is
+            //no password at all, so treat it as none - the last-name fallback then applies, as it
+            //does for every other member without one
+            hashedPassword = "";
+          }
+          else {
+            hashOfIncomingPassword = saltShaker.hashPassword(sessionData, incomingPass);
+          }
         }
         LoginOutcome outcome =
           judgeCredentials(originalPassword, hashedPassword, hashOfIncomingPassword, lastName, incomingPass);
@@ -1172,6 +1260,8 @@ public class PatrolData {
 
         if (validLogin) {
           LOG.warn("Login Sucessful: " + firstName + " " + lastName + ", " + ID + " (" + resort + ") " + emailAddress);
+          retireCleartextOnLogin(c, resort, ID, outcome, originalPassword, storedHashColumn,
+                                 incomingPass, sessionData);
         }
         else {
           //never log the supplied or stored password - a failed attempt is very often a
