@@ -18,6 +18,11 @@
 -- Every statement is CREATE TABLE IF NOT EXISTS, so this is safe to re-run
 -- against a resort that is already up.
 --
+-- NO COLLATE CLAUSES. This was recorded from a local MySQL 8, whose dump names
+-- utf8mb4_0900_ai_ci - a collation MariaDB 10.5 on production does not have, so
+-- the import stopped at menubuttons with error 1273. A bare CHARSET=utf8mb4 lets
+-- each server use its own default. Strip them again after re-recording.
+--
 -- KEEP THIS IN STEP WITH THE CODE. CreateTablesForNewResortSqlTest compares the
 -- tables here against a live resort's database and fails when they drift, which
 -- is what stops a new table being added and this file quietly going stale.
@@ -73,7 +78,7 @@ CREATE TABLE IF NOT EXISTS `menubuttons` (
   `MemberOnly` tinyint NOT NULL DEFAULT '0',
   `Enabled` tinyint NOT NULL DEFAULT '0',
   PRIMARY KEY (`Position`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS `newindividualassignment` (
   `date_shift_pos` varchar(18) DEFAULT NULL,
   `scheduledate` date DEFAULT NULL,
@@ -142,7 +147,7 @@ CREATE TABLE IF NOT EXISTS `shifttemplatepatrollers` (
   `Position` int NOT NULL,
   `PatrollerId` varchar(20) NOT NULL,
   PRIMARY KEY (`EventName`,`Position`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ---------------------------------------------------------------------------
 -- Password reset tokens.
