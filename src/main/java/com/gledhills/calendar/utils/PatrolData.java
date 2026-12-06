@@ -85,6 +85,9 @@ public class PatrolData {
     resortMap.put("Afton", new ResortData("Afton", "Afton Alps", null, "http://www.aftonalpsskipatrol.org",
                                           "/calendar-1/images/AftonLogo.jpg", IMG_HEIGHT, 90));
     //    resortMap.put("AlpineMt",       new ResortData("AlpineMt", "Alpine Mt", null, "http://www.alpinemtskipatrol.org", "/calendar-1/images/AlpineMt.jpg", IMG_HEIGHT, 80));
+    //no website of its own yet: link to its calendar, as IFNordic does. Logo is 374x253, so 118 wide at 80 high
+    resortMap.put("AltaSierra", new ResortData("AltaSierra", "Alta Sierra", null, "/AltaSierra",
+                                               "/calendar-1/images/AltaSierra.png", IMG_HEIGHT, 118));
     resortMap.put("Andes", new ResortData("Andes", "Andes Tower Hills", "andestowerhillsskipatrol@gmail.com",
                                           "http://www.andestowerhills.com", "/calendar-1/images/Coldbarnstar.png", IMG_HEIGHT,
                                           80));
@@ -139,7 +142,8 @@ public class PatrolData {
                                                 " https://threeriversparks.org/parks/hyland-lake-park/hyland-hills-ski-area.aspx",
                                                 "/calendar-1/images/Coldbarnstar.png", IMG_HEIGHT, 80));
     resortMap.put("IFNordic",
-                  new ResortData("IFNordic", "IF Nordic", null, "", "/calendar-1/images/Coldbarnstar.png", IMG_HEIGHT, 80));
+                  //no website of its own: link to its calendar, as the site's home page does
+                  new ResortData("IFNordic", "IF Nordic", null, "/IFNordic", "/calendar-1/images/IFNordic.gif", IMG_HEIGHT, 80));
     resortMap.put("IndianHeadMountain", //"Jackson Creek Summit"
                   new ResortData("IndianHeadMountain", "Jackson Creek Summit", "molly.sanders@snowriver.com",
                                  "http://www.snowriver.com", "/calendar-1/images/Coldbarnstar.png", IMG_HEIGHT, 80));
@@ -1205,7 +1209,7 @@ public class PatrolData {
       //so it is bound as a parameter and never concatenated into the statement
       @SuppressWarnings("SqlNoDataSourceInspection")
       String szQuery = "SELECT * FROM roster WHERE IDNumber = ?";
-      LOG.info("(login) " + szQuery);
+      LOG.debug("(login) " + szQuery);
       PreparedStatement sRost = c.prepareStatement(szQuery);
       if (sRost == null) {
         return false;
@@ -1259,7 +1263,7 @@ public class PatrolData {
         }
 
         if (validLogin) {
-          LOG.warn("Login Sucessful: " + firstName + " " + lastName + ", " + ID + " (" + resort + ") " + emailAddress);
+          LOG.info("Login Sucessful: " + firstName + " " + lastName + ", " + ID + " (" + resort + ") " + emailAddress);
           retireCleartextOnLogin(c, resort, ID, outcome, originalPassword, storedHashColumn,
                                  incomingPass, sessionData);
         }

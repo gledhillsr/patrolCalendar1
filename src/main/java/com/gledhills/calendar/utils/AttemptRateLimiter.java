@@ -26,8 +26,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class AttemptRateLimiter {
 
   //failed logins: an online guessing attack against the fast, globally salted password hash
-  static final int LOGIN_MAX_PER_SUBJECT = 5;
-  static final int LOGIN_MAX_PER_ADDRESS = 20;
+  //Raised from 5 and 20 together, keeping the address limit at 4x the subject limit. A success
+  //clears the subject counter but not the address one, so with the two close together a member
+  //who finally got in could be locked out by the address limit on their next few typos - as could
+  //two members failing on one shared connection (a locker room, a household).
+  static final int LOGIN_MAX_PER_SUBJECT = 15;
+  static final int LOGIN_MAX_PER_ADDRESS = 60;
 
   //password reset: every accepted request sends real email, so the budget is tighter than for logins
   static final int RESET_MAX_PER_SUBJECT = 3;

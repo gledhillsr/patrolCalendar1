@@ -359,7 +359,7 @@ public class MonthCalendarService {
       for (int slotIndex = 0; slotIndex < shift.getCount(); slotIndex++) {
         String editLink = editable
           ? changeShiftUrl(resort, dayOfWeekZeroBased, day, month, year, patrollerId,
-                           shiftIndex + 1, slotIndex) : null;
+                           shiftIndex + 1, slotIndex, 0) : null;
         //label when the template row has one, start time otherwise - see getDisplayStartString
         slots.add(new CalendarMonth.Slot(shift.getDisplayStartString(), "", "", false, false, editLink));
       }
@@ -413,7 +413,7 @@ public class MonthCalendarService {
 
         String editLink = editable
           ? changeShiftUrl(resort, dayOfWeekZeroBased, day, month, year, patrollerId,
-                           shiftIndex + 1, slotIndex) : null;
+                           shiftIndex + 1, slotIndex, memberId) : null;
 
         slots.add(new CalendarMonth.Slot(time, memberName, tooltip, missed,
                                          flaggedForReplacement(needsReplacement, year, month, day,
@@ -508,9 +508,14 @@ public class MonthCalendarService {
   }
 
   private String changeShiftUrl(String resort, int dayOfWeek, int day, int month, int year,
-                                String patrollerId, int pos, int index) {
+                                String patrollerId, int pos, int index, int shownMemberId) {
+    //shown = who this calendar drew in the slot (0 for empty), so ChangeShiftAssignments can say
+    //when the slot changed between drawing the calendar and clicking it - in the sign-up rush a
+    //member clicking a slot they saw empty would otherwise land on "Replace <somebody>" and could
+    //bump a person who signed up seconds earlier without noticing the name.
     return "ChangeShiftAssignments?resort=" + resort + "&dayOfWeek=" + dayOfWeek + "&date=" + day
-      + "&month=" + month + "&year=" + year + idTag(patrollerId) + "&pos=" + pos + "&index=" + index;
+      + "&month=" + month + "&year=" + year + idTag(patrollerId) + "&pos=" + pos + "&index=" + index
+      + "&shown=" + shownMemberId;
   }
 
   private CalendarMonth.Nav buildNav(String resort, int month, int year, String patrollerId,

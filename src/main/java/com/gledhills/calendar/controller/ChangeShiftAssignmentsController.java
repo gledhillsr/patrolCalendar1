@@ -147,6 +147,14 @@ public class ChangeShiftAssignmentsController {
     boolean isNightShiftForPos = isNightShift(patrolData, assignmentGroups, dayOfWeek, pos, LOG);
     boolean outsideEarlyLimit = shouldLimitAndInsertIsMaxedOut(resort, loggedInUserId, month, year, patrolData);
 
+    if (slotChangedSinceCalendar(request.getParameter("shown"), newIdNumber)) {
+      LOG.info("slot changed since the calendar was drawn: " + buildDateAndPosString(year, month, dayOfMonth, pos)
+                 + " index=" + index + " shown=" + request.getParameter("shown") + " now=" + newIdNumber);
+      patrolData.close();
+      return ProcessChangeShiftAssignmentsController.showShiftConflict(model, resort, month, year,
+                                                                       loggedInUserId);
+    }
+
     // Compute valid remove date range
     @SuppressWarnings("deprecation")
     long calendarDay = new Date(year - 1900, month, dayOfMonth).getTime() / 1000 / 3600 / 24;
@@ -224,6 +232,31 @@ public class ChangeShiftAssignmentsController {
     model.addAttribute("replaceWithSomeoneElseRadioIndex", replaceWithSomeoneElseRadioIndex);
 
     return "change-shift-assignments";
+  }
+
+  /**
+   * Whether the slot no longer holds who the member's calendar showed.
+   *
+   * <p>{@code shown} comes from the calendar link: the member id that page drew in this slot, 0
+   * for an empty one. On Nov 25 a member opened a slot that was empty on her calendar, but someone
+   * had signed up for it ten seconds earlier, so this page offered "Replace (them) with someone
+   * else" and she bumped them without noticing the name. ProcessChangeShiftAssignments' own check
+   * could not catch it: it compares against what <i>this</i> page showed, which was already the
+   * new occupant. Both cases end on the same shift-conflict page with the same words.
+   *
+   * <p>A link without {@code shown} (a bookmark, an older page) or with a value that is not a number
+   * is not a change, rather than an alarm nobody can act on. Nor is the missed-shift marker.
+   */
+  static boolean slotChangedSinceCalendar(String shown, String currentId) {
+    if (shown == null || !shown.trim().matches("-?\\d+")) {
+      return false;
+    }
+    String was = String.valueOf(Math.abs(Long.parseLong(shown.trim())));
+    String now = StringUtils.isBlank(currentId) ? "0" : currentId.trim();
+    if (now.startsWith("-")) {
+      now = now.substring(1);
+    }
+    return !was.equals(now);
   }
 
   /**

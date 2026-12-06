@@ -126,12 +126,7 @@ public class ProcessChangeShiftAssignmentsController {
       LOG.info("Concurrent shift change detected: " + szdate1 + " index=" + index1Str +
                  " now holds (" + currentOccupant + ") but the form was rendered with (" + expectedOccupant + ")");
       patrolData.close();
-      model.addAttribute("conflictMessage",
-                         "That shift assignment has changed since you loaded the page." +
-                           "\nPlease try selecting another shift assignment.");
-      model.addAttribute("calendarUrl", "/calendar-1/MonthCalendar?resort=" + resort +
-        "&month=" + (month1 - 1) + "&year=" + year1 + "&ID=" + szMyID);
-      return "shift-conflict";
+      return showShiftConflict(model, resort, month1 - 1, year1, szMyID);
     }
 
     // Process the transaction
@@ -431,5 +426,20 @@ public class ProcessChangeShiftAssignmentsController {
     } catch (NumberFormatException e) {
       return defaultValue;
     }
+  }
+
+  /**
+   * The "That shift assignment has changed" page. Shared with ChangeShiftAssignments, which sends
+   * a member here when the slot changed between drawing their calendar and clicking it.
+   *
+   * @param month 0-based, as MonthCalendar takes it
+   */
+  static String showShiftConflict(Model model, String resort, int month, int year, String memberId) {
+    model.addAttribute("conflictMessage",
+                       "That shift assignment has changed since you loaded the page." +
+                         "\nPlease try selecting another shift assignment.");
+    model.addAttribute("calendarUrl", "/calendar-1/MonthCalendar?resort=" + resort +
+      "&month=" + month + "&year=" + year + "&ID=" + memberId);
+    return "shift-conflict";
   }
 }

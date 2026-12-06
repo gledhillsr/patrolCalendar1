@@ -127,7 +127,7 @@ public class ValidateCredentialsRedirectIfNeeded {
         sessionData.setLoggedInUserId(cookiePatrollerId);
         hasInvalidCredentials = false;
         writeLoginCookie(sessionData, request, response, cookieResort, cookiePatrollerId);
-        LOG.warn("using cookie for login to resort=" + cookieResort + ", as user=" + cookiePatrollerId);
+        LOG.info("using cookie for login to resort=" + cookieResort + ", as user=" + cookiePatrollerId);
       }
       else if (unusableCookie) { //signature, expiry, resort or patrollerId did not check out
         //not logged in, but bad cookie, so delete cookie

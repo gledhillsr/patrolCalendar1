@@ -94,7 +94,8 @@ public final class ResortTimeZones {
 
         //--- Pacific ----------------------------------------------------------------------
         Map.entry("LeeCanyon",         PACIFIC),    //Las Vegas, Nevada
-        Map.entry("MtBaldy",           PACIFIC)     //California
+        Map.entry("MtBaldy",           PACIFIC),    //California
+        Map.entry("AltaSierra",        PACIFIC)     //Wofford Heights, Kern County, California
     );
 
     private ResortTimeZones() {
