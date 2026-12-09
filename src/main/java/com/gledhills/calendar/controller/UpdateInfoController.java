@@ -784,7 +784,12 @@ public class UpdateInfoController {
             // through; only a save of the backdoor id itself has nothing to write to.
             boolean isBackdoorUser = loggedInUserId.equalsIgnoreCase(sessionData.getBackDoorUser());
 
-            if (isBackdoorUser && loggedInUserId.equalsIgnoreCase(patrollerId)) {
+            // Add Patroller and Change ID Number post the logged-in id as ID too, but act on another
+            // record (the new idNumber / removeOldID), so they must get past this. They did not, and
+            // a backdoor "Create New Patroller" was silently bounced back to the form with nothing
+            // written and nothing logged - which is how AltaSierra's first director went missing.
+            boolean actsOnAnotherRecord = "Add_Patroller".equals(purpose) || "setNewID".equals(purpose);
+            if (isBackdoorUser && loggedInUserId.equalsIgnoreCase(patrollerId) && !actsOnAnotherRecord) {
                 // Redirect back to GET for backdoor user
                 response.sendRedirect("UpdateInfo?resort=" + resort + "&ID=" + patrollerId);
                 return null;

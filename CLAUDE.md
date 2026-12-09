@@ -921,9 +921,10 @@ in the US application-sent SMS needs an account, a number and A2P 10DLC brand/ca
 before it is deliverable at all. The page composes, picks the audience, and reports exactly what
 would go to whom. `TextFormController.wouldSend` is the single place that becomes a real send.
 
-**Visible to the site owner alone** — `SiteWideConfigurationController.isSiteOwner`, the same
-`Brighton` + `192443` pair, on the GET *and* the POST, read from the **session** and never the `ID`
-parameter. That is the one line to widen when it ships.
+**Visible to a named list of testers** — `TextFormController.TESTERS` (Brighton `192443`, the site
+owner, and `216722`, David Koenig), checked by `TextFormController.mayText` on the GET *and* the
+POST and for the ListPatrollers button, read from the **session** and never the `ID` parameter.
+That map is the one place to widen when it ships.
 
 **Both buttons come from one builder.** `ListPatrollersController.buildRecipientUrl(page, …)` was
 `buildEmailFormUrl`; it now takes the receiving page and everything after the `?` is shared.

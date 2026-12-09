@@ -26,6 +26,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * "Text Message THESE patrollers", reached from the same button row as the e-mail one on
@@ -39,8 +41,9 @@ import java.util.List;
  * real call to a TextService.
  *
  * <h2>Who can see it</h2>
- * <p>The site owner, on their own resort - Brighton and 192443, the same pair that gates Site Wide
- * Configuration, because this is being built rather than released. The gate is on the GET
+ * <p>The members in {@link #TESTERS} - the site owner plus the Brighton members helping build it -
+ * because this is being built rather than released. {@link #mayText} is the one rule, used by the
+ * ListPatrollers button as well as this page. The gate is on the GET
  * <b>and</b> the POST, and reads the <b>session</b>, never the {@code ID} parameter: a page that
  * decides who you are from a query string decides nothing at all.
  *
@@ -58,6 +61,25 @@ import java.util.List;
 public class TextFormController {
 
     private static final String FORM_VIEW = "text-form";
+
+    /**
+     * Who may use texting while it is being built: resort, then member ids. Matched against the
+     * <b>session</b>. Widen this, or replace it with a real rule, when texting ships.
+     */
+    static final Map<String, Set<String>> TESTERS = Map.of(
+        SiteWideConfigurationController.OWNER_RESORT,
+        Set.of(SiteWideConfigurationController.OWNER_ID,
+               "216722"));   //David Koenig, Brighton
+
+    /** Whether this member, on this resort, may use the texting page. */
+    static boolean mayText(String resort, String patrollerId) {
+        if (resort == null || patrollerId == null) {
+            return false;
+        }
+        return TESTERS.entrySet().stream()
+                      .anyMatch(e -> e.getKey().equalsIgnoreCase(resort)
+                                     && e.getValue().contains(patrollerId.trim()));
+    }
     private static final Comparator<EmailRecipient> BY_LAST_NAME =
         Comparator.comparing(EmailRecipient::getLastName).thenComparing(EmailRecipient::getFirstName);
 
@@ -230,7 +252,7 @@ public class TextFormController {
     private boolean refuseNonOwner(String resort, SessionData sessionData,
                                    HttpServletResponse response, Logger LOG) throws IOException {
         String loggedInUserId = sessionData.getLoggedInUserId();
-        if (SiteWideConfigurationController.isSiteOwner(resort, loggedInUserId)) {
+        if (mayText(resort, loggedInUserId)) {
             return false;
         }
         LOG.error("DENIED TextForm: " + loggedInUserId + " at " + resort);

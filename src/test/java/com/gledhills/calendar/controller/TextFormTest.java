@@ -34,6 +34,7 @@ class TextFormTest {
 
   private static final String OWNER_ID = "192443";
   private static final String OWNER_RESORT = "Brighton";
+  private static final String TESTER_ID = "216722";   //David Koenig, Brighton
   private static final String DIRECTOR_ID = "123456";
   private static final String BROWSER =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0 Safari/537.36";
@@ -75,6 +76,23 @@ class TextFormTest {
   @Test
   void theSiteOwnerMaySeeIt() throws Exception {
     mockMvc.perform(request(OWNER_RESORT, OWNER_ID)).andExpect(status().isOk());
+  }
+
+  /** A named tester at Brighton may use it: the page, and the button that leads to it. */
+  @Test
+  void aBrightonTesterMaySeeIt() throws Exception {
+    mockMvc.perform(request(OWNER_RESORT, TESTER_ID)).andExpect(status().isOk());
+    assertTrue(listPatrollers(OWNER_RESORT, TESTER_ID).contains("Text Message THESE patrollers"),
+               "a tester should get the button");
+  }
+
+  /** A tester's id at another resort is somebody else, and is not a tester. */
+  @Test
+  void aTesterIdAtAnotherResortMayNot() {
+    assertTrue(TextFormController.mayText("brighton", TESTER_ID), "resort matched ignoring case");
+    assertFalse(TextFormController.mayText("Sample", TESTER_ID));
+    assertFalse(TextFormController.mayText(OWNER_RESORT, null));
+    assertFalse(TextFormController.mayText(null, TESTER_ID));
   }
 
   /** A director is not the site owner. The feature is being built, not released. */

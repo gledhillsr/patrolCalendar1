@@ -115,10 +115,9 @@ public class ListPatrollersController {
                                          listDirector, instructorFlags, dateRange));
     model.addAttribute("downloadRosterUrl", buildDownloadRosterUrl(request, resort, userId));
 
-    //Brighton + 192443 while texting is being built - the same pair that gates Site Wide
-    //Configuration. Read off the session, never the ID parameter, or it is not a gate at all.
-    model.addAttribute("isSiteOwner",
-                       SiteWideConfigurationController.isSiteOwner(resort, userId));
+    //Texting's testers while it is being built - the same rule that gates the TextForm page.
+    //Read off the session, never the ID parameter, or it is not a gate at all.
+    model.addAttribute("mayText", TextFormController.mayText(resort, userId));
 
     return "list-patrollers";
   }
